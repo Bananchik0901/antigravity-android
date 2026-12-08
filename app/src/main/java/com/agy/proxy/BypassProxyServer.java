@@ -40,6 +40,7 @@ public final class BypassProxyServer {
 
     private static final String PREF_NAME = "antigravity_proxy_prefs";
     private static final String KEY_ENABLED = "bypass_proxy_enabled";
+    private static final String KEY_PAID_ENABLED = "paid_proxy_enabled";
 
     // Build-injected AES/HMAC secret for agk1 token unwrapping (empty in public clones)
     private static final String BAKED_T_HEX = com.agy.BuildConfig.AGU2_WRAP_KEY;
@@ -57,7 +58,7 @@ public final class BypassProxyServer {
     private volatile int proxyPort = DEFAULT_PROXY_PORT;
     private volatile String alpnProtocol = DEFAULT_ALPN;
     private volatile String[] gateHosts = DEFAULT_GATE_HOSTS;
-    private volatile String bypassVersion = "2.38.0";
+    private volatile String bypassVersion = "2.38.0.4";
 
     private static volatile BypassProxyServer instance;
 
@@ -68,6 +69,9 @@ public final class BypassProxyServer {
 
     private volatile boolean running = false;
     private volatile boolean enabled = true;
+    private volatile boolean paidEnabled = false;
+    private final java.util.Set<Socket> activeSockets = java.util.Collections.newSetFromMap(
+            new java.util.concurrent.ConcurrentHashMap<Socket, Boolean>());
     private ServerSocket serverSocket;
     private Thread acceptThread;
 
@@ -177,6 +181,9 @@ public final class BypassProxyServer {
     }
 
     public static void setProxyEnabled(Context context, boolean enabled) {
+        if (enabled && isPaidEnabled(context)) {
+            return;
+        }
         if (context != null) {
             context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                     .edit()
@@ -185,7 +192,46 @@ public final class BypassProxyServer {
         }
         if (instance != null) {
             instance.enabled = enabled;
+            instance.closeActiveTunnels();
         }
+    }
+
+    public static boolean isPaidEnabled(Context context) {
+        if (context == null) return false;
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_PAID_ENABLED, false);
+    }
+
+    public static void setPaidEnabled(Context context, boolean enabled) {
+        if (context != null) {
+            android.content.SharedPreferences.Editor ed = context
+                    .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_PAID_ENABLED, enabled);
+            if (enabled) {
+                ed.putBoolean(KEY_ENABLED, false);
+            }
+            ed.apply();
+        }
+        if (instance != null) {
+            instance.paidEnabled = enabled;
+            if (enabled) {
+                instance.enabled = false;
+            }
+            instance.closeActiveTunnels();
+        }
+    }
+
+    public void closeActiveTunnels() {
+        final java.util.ArrayList<Socket> snapshot = new java.util.ArrayList<>(activeSockets);
+        activeSockets.clear();
+        if (snapshot.isEmpty()) return;
+        // Closing SSLSockets sends TLS close_notify (network I/O) — must NEVER run on Android main thread!
+        executor.execute(() -> {
+            for (Socket s : snapshot) {
+                closeQuietly(s);
+            }
+        });
     }
 
     public boolean isEnabled() {
@@ -228,12 +274,17 @@ public final class BypassProxyServer {
     }
 
     public static String getStatusSummary(Context context) {
+        if (isPaidEnabled(context)) {
+            String cached = PaidGatewayClient.getCachedStatus(context);
+            if (!cached.isEmpty()) return cached;
+            return "💎 PAID включён (проверьте статус)";
+        }
         if (!isProxyEnabled(context)) {
             return "🔴 Отключено";
         }
         File lic = new File(context.getFilesDir(), "license_key.txt");
         if ((instance != null && instance.hasValidKey()) || lic.exists()) {
-            return "🟢 Активно";
+            return "🟢 FREE (AGU2) активно";
         }
         return "⚪ Ключ не установлен";
     }
@@ -261,6 +312,8 @@ public final class BypassProxyServer {
             }
             versions.add(bv);
         }
+        versions.add("2.39");
+        versions.add("2.39.0");
         versions.add("2.38");
         versions.add("2.38.0");
         versions.add("2.37");
@@ -413,6 +466,7 @@ public final class BypassProxyServer {
         this.context = context;
         this.port = port;
         this.enabled = isProxyEnabled(context);
+        this.paidEnabled = isPaidEnabled(context);
         loadCustomCredentials();
     }
 
@@ -537,6 +591,21 @@ public final class BypassProxyServer {
                 // Drain client CONNECT headers
             }
 
+            if (paidEnabled && isGoogleGateHost(targetHost)) {
+                Socket tunnel = PaidGatewayClient.openTunnel(context, targetHost, targetPort);
+                if (tunnel != null) {
+                    client.setSoTimeout(0);
+                    tunnel.setSoTimeout(0);
+                    writeResponse(out, 200, "Connection Established");
+                    pipeBidirectional(client, tunnel);
+                    return;
+                }
+                // PAID leak protection: never fall back to direct RU IP when PAID mode is enabled
+                writeResponse(out, 502, "PAID Gateway Unavailable");
+                client.close();
+                return;
+            }
+
             if (enabled && hasValidKey() && isGoogleGateHost(targetHost)) {
                 Socket tunnel = connectAgu2Tunnel(targetHost, targetPort);
                 if (tunnel != null) {
@@ -647,11 +716,15 @@ public final class BypassProxyServer {
     }
 
     private void pipeBidirectional(Socket s1, Socket s2) {
+        activeSockets.add(s1);
+        activeSockets.add(s2);
         executor.execute(() -> {
             try {
                 pipe(s1.getInputStream(), s2.getOutputStream());
             } catch (Exception ignored) {}
             finally {
+                activeSockets.remove(s1);
+                activeSockets.remove(s2);
                 closeQuietly(s1);
                 closeQuietly(s2);
             }
@@ -660,6 +733,8 @@ public final class BypassProxyServer {
             pipe(s2.getInputStream(), s1.getOutputStream());
         } catch (Exception ignored) {}
         finally {
+            activeSockets.remove(s1);
+            activeSockets.remove(s2);
             closeQuietly(s1);
             closeQuietly(s2);
         }

@@ -20,6 +20,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.agy.proxy.BypassProxyServer;
+import com.agy.proxy.PaidGatewayClient;
 import com.agy.shell.RootDetector;
 import com.agy.shell.ShizukuBridge;
 
@@ -34,9 +35,16 @@ public class ProxySettingsActivity extends Activity {
     private static final int REQ_SHIZUKU = 2001;
 
     private TextView tvProxyStatus;
+    private TextView tvPaidStatus;
     private TextView tvShizukuStatus;
     private TextView tvRootStatus;
     private EditText etProxyKey;
+    private EditText etPaidPin;
+    private LinearLayout paidPinContainer;
+    private Switch swBypass;
+    private Switch swPaid;
+    private boolean updatingSwitches = false;
+    private volatile boolean awaitingPaidStorefrontReturn = false;
     private ShizukuBridge shizukuBridge;
 
     @Override
@@ -126,12 +134,23 @@ public class ProxySettingsActivity extends Activity {
         tvSwitchLabel.setLayoutParams(lpLabel);
         switchRow.addView(tvSwitchLabel);
 
-        Switch swBypass = new Switch(this);
-        swBypass.setChecked(BypassProxyServer.isProxyEnabled(this));
+        swBypass = new Switch(this);
+        boolean paidActiveInit = BypassProxyServer.isPaidEnabled(this);
+        swBypass.setChecked(!paidActiveInit && BypassProxyServer.isProxyEnabled(this));
+        swBypass.setEnabled(!paidActiveInit);
         swBypass.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) return;
+            if (isChecked && BypassProxyServer.isPaidEnabled(this)) {
+                updatingSwitches = true;
+                swBypass.setChecked(false);
+                swBypass.setEnabled(false);
+                updatingSwitches = false;
+                Toast.makeText(this, "Нельзя включить FREE при активном PAID", Toast.LENGTH_SHORT).show();
+                return;
+            }
             BypassProxyServer.setProxyEnabled(this, isChecked);
             updateProxyStatusUi();
-            Toast.makeText(this, isChecked ? "Обход блокировок включен" : "Обход блокировок выключен", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, isChecked ? "Обход блокировок (FREE) включен" : "Обход блокировок (FREE) выключен", Toast.LENGTH_SHORT).show();
         });
         switchRow.addView(swBypass);
         root.addView(switchRow);
@@ -173,8 +192,120 @@ public class ProxySettingsActivity extends Activity {
         tvProxyStatus = new TextView(this);
         tvProxyStatus.setTextSize(14);
         tvProxyStatus.setTypeface(null, Typeface.BOLD);
-        tvProxyStatus.setPadding(0, dp(4), 0, dp(14));
+        tvProxyStatus.setPadding(0, dp(4), 0, dp(10));
         root.addView(tvProxyStatus);
+
+        // --- PAID MODE CARD (dedicated EU gateways + leak protection) ---
+        LinearLayout paidCard = new LinearLayout(this);
+        paidCard.setOrientation(LinearLayout.VERTICAL);
+        paidCard.setBackgroundColor(Color.parseColor("#182230"));
+        paidCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lpPaid = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lpPaid.setMargins(0, dp(4), 0, dp(14));
+        paidCard.setLayoutParams(lpPaid);
+
+        LinearLayout paidRow = new LinearLayout(this);
+        paidRow.setOrientation(LinearLayout.HORIZONTAL);
+        paidRow.setGravity(Gravity.CENTER_VERTICAL);
+        paidRow.setPadding(0, 0, 0, dp(6));
+
+        TextView tvPaidTitle = new TextView(this);
+        tvPaidTitle.setText("💎 Режим PAID (выделенные серверы)");
+        tvPaidTitle.setTextColor(Color.parseColor("#90CAF9"));
+        tvPaidTitle.setTextSize(15);
+        tvPaidTitle.setTypeface(null, Typeface.BOLD);
+        tvPaidTitle.setLayoutParams(new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        paidRow.addView(tvPaidTitle);
+
+        swPaid = new Switch(this);
+        swPaid.setChecked(BypassProxyServer.isPaidEnabled(this));
+        swPaid.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) return;
+            BypassProxyServer.setPaidEnabled(this, isChecked);
+            updatingSwitches = true;
+            if (swBypass != null) {
+                if (isChecked) {
+                    swBypass.setChecked(false);
+                    swBypass.setEnabled(false);
+                } else {
+                    swBypass.setEnabled(true);
+                }
+            }
+            updatingSwitches = false;
+            updateProxyStatusUi();
+            Toast.makeText(this, isChecked ? "Режим PAID включён (FREE отключён, защита от утечек IP)" : "Режим PAID выключен", Toast.LENGTH_SHORT).show();
+        });
+        paidRow.addView(swPaid);
+        paidCard.addView(paidRow);
+
+        TextView tvPaidDesc = new TextView(this);
+        tvPaidDesc.setText("Выделенные европейские шлюзы AI Unlocker + блокировка прямых утечек. Привяжите устройство через официальную Витрину (nova.gratis) или по 8-значному PIN-коду.");
+        tvPaidDesc.setTextColor(Color.parseColor("#B0BEC5"));
+        tvPaidDesc.setTextSize(12);
+        tvPaidDesc.setPadding(0, 0, 0, dp(6));
+        paidCard.addView(tvPaidDesc);
+
+        TextView tvPaidDisclaimer = new TextView(this);
+        tvPaidDisclaimer.setText("⚠️ Это неофициальный Android-порт — он не связан с сайтом nova.gratis. По всем вопросам и ошибкам приложения пишите в Issues на GitHub (Bananchik0901/antigravity-android) или на почту ivan.op.0901@mail.ru, а не в поддержку сайта.");
+        tvPaidDisclaimer.setTextColor(Color.parseColor("#FFCC80"));
+        tvPaidDisclaimer.setTextSize(11);
+        tvPaidDisclaimer.setTextIsSelectable(true);
+        tvPaidDisclaimer.setPadding(0, 0, 0, dp(8));
+        paidCard.addView(tvPaidDisclaimer);
+
+        TextView tvPaidDevCode = new TextView(this);
+        tvPaidDevCode.setText("Код устройства: " + PaidGatewayClient.getDeviceCodeSafe(this));
+        tvPaidDevCode.setTextColor(Color.parseColor("#80CBC4"));
+        tvPaidDevCode.setTextSize(12);
+        tvPaidDevCode.setTypeface(Typeface.MONOSPACE);
+        tvPaidDevCode.setTextIsSelectable(true);
+        tvPaidDevCode.setPadding(0, 0, 0, dp(6));
+        paidCard.addView(tvPaidDevCode);
+
+        Button btnOpenStorefront = createButton("🌐 Открыть Витрину (автопривязка)");
+        btnOpenStorefront.setBackgroundColor(Color.parseColor("#00897B"));
+        btnOpenStorefront.setOnClickListener(v -> openPaidStorefront());
+        paidCard.addView(btnOpenStorefront);
+
+        Button btnCheckPaid = createButton("🔍 Проверить статус PAID");
+        btnCheckPaid.setBackgroundColor(Color.parseColor("#37474F"));
+        btnCheckPaid.setOnClickListener(v -> checkPaidStatus());
+        paidCard.addView(btnCheckPaid);
+
+        Button btnToggleManualPin = createButton("🔑 Ввести PIN-код вручную (если авто не сработало)");
+        btnToggleManualPin.setBackgroundColor(Color.parseColor("#263238"));
+        btnToggleManualPin.setOnClickListener(v -> {
+            if (paidPinContainer != null) {
+                int vis = paidPinContainer.getVisibility() == android.view.View.VISIBLE
+                        ? android.view.View.GONE : android.view.View.VISIBLE;
+                paidPinContainer.setVisibility(vis);
+            }
+        });
+        paidCard.addView(btnToggleManualPin);
+
+        paidPinContainer = new LinearLayout(this);
+        paidPinContainer.setOrientation(LinearLayout.VERTICAL);
+        paidPinContainer.setVisibility(android.view.View.GONE);
+
+        etPaidPin = createEditText("8-значный PIN-код (1234-5678)");
+        paidPinContainer.addView(etPaidPin);
+
+        Button btnConnectPin = createButton("🔗 Привязать по PIN-коду");
+        btnConnectPin.setBackgroundColor(Color.parseColor("#1565C0"));
+        btnConnectPin.setOnClickListener(v -> connectPaidPin());
+        paidPinContainer.addView(btnConnectPin);
+
+        paidCard.addView(paidPinContainer);
+
+        tvPaidStatus = new TextView(this);
+        tvPaidStatus.setTextSize(12);
+        tvPaidStatus.setTextColor(Color.parseColor("#CFD8DC"));
+        tvPaidStatus.setPadding(0, dp(2), 0, dp(2));
+        paidCard.addView(tvPaidStatus);
+
+        root.addView(paidCard);
         updateProxyStatusUi();
 
         // --- SECTION 2: SHIZUKU INTEGRATION ---
@@ -265,23 +396,154 @@ public class ProxySettingsActivity extends Activity {
         super.onResume();
         updateProxyStatusUi();
         updateShizukuStatusUi();
+        if (awaitingPaidStorefrontReturn) {
+            awaitingPaidStorefrontReturn = false;
+            autoVerifyPaidAfterStorefront();
+        }
     }
 
     private void updateProxyStatusUi() {
-        boolean enabled = BypassProxyServer.isProxyEnabled(this);
-        BypassProxyServer server = BypassProxyServer.getInstance();
-        boolean hasKey = server != null && server.hasValidKey();
-
-        if (!enabled) {
-            tvProxyStatus.setText("🔴 Отключено");
-            tvProxyStatus.setTextColor(Color.parseColor("#E57373"));
-        } else if (hasKey) {
-            tvProxyStatus.setText("🟢 Активно");
+        String summary = BypassProxyServer.getStatusSummary(this);
+        tvProxyStatus.setText(summary);
+        if (summary.startsWith("🟢")) {
             tvProxyStatus.setTextColor(Color.parseColor("#81C784"));
+        } else if (summary.startsWith("💎")) {
+            tvProxyStatus.setTextColor(Color.parseColor("#64B5F6"));
+        } else if (summary.startsWith("🔴")) {
+            tvProxyStatus.setTextColor(Color.parseColor("#E57373"));
         } else {
-            tvProxyStatus.setText("⚪ Ключ не установлен");
             tvProxyStatus.setTextColor(Color.parseColor("#B0BEC5"));
         }
+        if (tvPaidStatus != null) {
+            String cached = PaidGatewayClient.getCachedStatus(this);
+            tvPaidStatus.setText(cached.isEmpty() ? "Статус PAID: устройство не привязано" : cached);
+        }
+        boolean paidActive = BypassProxyServer.isPaidEnabled(this);
+        updatingSwitches = true;
+        if (swPaid != null) swPaid.setChecked(paidActive);
+        if (swBypass != null) {
+            if (paidActive) {
+                swBypass.setChecked(false);
+                swBypass.setEnabled(false);
+            } else {
+                swBypass.setChecked(BypassProxyServer.isProxyEnabled(this));
+                swBypass.setEnabled(true);
+            }
+        }
+        updatingSwitches = false;
+    }
+
+    private void openPaidStorefront() {
+        tvPaidStatus.setText("Регистрация устройства и открытие Витрины...");
+        new Thread(() -> {
+            String urlToOpen;
+            String warnMsg = null;
+            try {
+                urlToOpen = PaidGatewayClient.registerAndGetStorefrontUrl(this);
+            } catch (Exception e) {
+                urlToOpen = "https://nova.gratis/store/#code=" + PaidGatewayClient.getDeviceCodeSafe(this);
+                warnMsg = "Не удалось заранее зарегистрировать устройство (" + e.getMessage() + "), открываем Витрину напрямую";
+            }
+            final String finalUrl = urlToOpen;
+            final String finalWarn = warnMsg;
+            runOnUiThread(() -> {
+                if (finalWarn != null) {
+                    Toast.makeText(this, finalWarn, Toast.LENGTH_LONG).show();
+                }
+                tvPaidStatus.setText("Открыта Витрина. Вернитесь сюда после привязки — статус подтянется автоматически.");
+                awaitingPaidStorefrontReturn = true;
+                try {
+                    Intent browserIntent = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(finalUrl));
+                    startActivity(browserIntent);
+                } catch (Exception ex) {
+                    awaitingPaidStorefrontReturn = false;
+                    copyText(finalUrl, "Ссылка на Витрину");
+                    Toast.makeText(this, "Не удалось открыть браузер, ссылка скопирована", Toast.LENGTH_LONG).show();
+                }
+            });
+        }).start();
+    }
+
+    private void autoVerifyPaidAfterStorefront() {
+        if (tvPaidStatus != null) {
+            tvPaidStatus.setText("🔄 Проверка автопривязки PAID...");
+        }
+        new Thread(() -> {
+            String lastMsg = null;
+            for (int attempt = 0; attempt < 4; attempt++) {
+                try {
+                    lastMsg = PaidGatewayClient.checkStatus(this);
+                    if (PaidGatewayClient.isCachedEligible(this)) {
+                        final String okMsg = lastMsg;
+                        runOnUiThread(() -> {
+                            BypassProxyServer.setPaidEnabled(this, true);
+                            updateProxyStatusUi();
+                            Toast.makeText(this, "🟢 PAID автоматически привязан и включён!", Toast.LENGTH_LONG).show();
+                            if (tvPaidStatus != null) tvPaidStatus.setText(okMsg);
+                        });
+                        return;
+                    }
+                } catch (Exception e) {
+                    lastMsg = "🔴 " + e.getMessage();
+                }
+                if (attempt < 3) {
+                    try { Thread.sleep(2000); } catch (InterruptedException ignored) { break; }
+                }
+            }
+            final String finalMsg = lastMsg;
+            runOnUiThread(() -> {
+                updateProxyStatusUi();
+                if (finalMsg != null && tvPaidStatus != null) {
+                    tvPaidStatus.setText(finalMsg);
+                }
+            });
+        }).start();
+    }
+
+    private void connectPaidPin() {
+        String pin = etPaidPin.getText().toString().trim();
+        if (pin.isEmpty()) {
+            Toast.makeText(this, "Введите 8-значный PIN-код!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        tvPaidStatus.setText("Подключение устройства к Витрине...");
+        new Thread(() -> {
+            try {
+                final String msg = PaidGatewayClient.connectWithPin(this, pin);
+                runOnUiThread(() -> {
+                    etPaidPin.setText("");
+                    if (PaidGatewayClient.isCachedEligible(this)) {
+                        BypassProxyServer.setPaidEnabled(this, true);
+                        if (swPaid != null) swPaid.setChecked(true);
+                    }
+                    updateProxyStatusUi();
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    tvPaidStatus.setText("🔴 " + e.getMessage());
+                    Toast.makeText(this, "Ошибка PAID: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
+    }
+
+    private void checkPaidStatus() {
+        tvPaidStatus.setText("Проверка статуса лицензии PAID...");
+        new Thread(() -> {
+            try {
+                final String msg = PaidGatewayClient.checkStatus(this);
+                runOnUiThread(() -> {
+                    updateProxyStatusUi();
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    tvPaidStatus.setText("🔴 " + e.getMessage());
+                    Toast.makeText(this, "Ошибка проверки PAID: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }).start();
     }
 
     private void addSectionHeader(LinearLayout parent, String title) {

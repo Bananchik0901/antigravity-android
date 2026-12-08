@@ -43,7 +43,8 @@ def _patch_desktop_mode(content):
         window_end = min(len(content), theme_idx + 500)
         window_text = content[window_start:window_end]
         theme_pattern = re.compile(
-            r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{label:"Theme",.*?onSelect:[A-Za-z0-9_$]+\}\)'
+            r'([A-Za-z0-9_$]+)\.createElement\(([A-Za-z0-9_$]+),\{label:"Theme",.*?onSelect:[A-Za-z0-9_$]+\}\)',
+            re.DOTALL,
         )
         theme_match = theme_pattern.search(window_text)
         if theme_match:
@@ -529,6 +530,27 @@ def _patch_plugin_auth_and_install_redirect(content):
     return content
 
 
+def _patch_context_usage_indicator(content):
+    # 1. Remove cli-hosted-session suppression on contextUsageIndicator feature flag
+    flag_pat = re.compile(
+        r'(contextUsageIndicator:\{feature:!0,.*?applyAll:\[\{runtimeGating:\{customFlag:"cli-hosted-session"\},feature:)!1(\}\]\})',
+        re.DOTALL,
+    )
+    content, n1 = flag_pat.subn(r"\g<1>!0\g<2>", content, count=1)
+    if n1:
+        print("[web-patch] Enabled contextUsageIndicator on cli-hosted-session")
+
+    # 2. Default contextUsageIndicatorEnabled to true when unset (still toggleable in Appearance -> Chat Layout)
+    pref_pat = re.compile(
+        r'(case "contextUsageIndicatorEnabled":return [^\n;]+?\?\?\s*[A-Za-z0-9_$]+\?\.get\("contextUsageIndicatorEnabled"\))==="true"'
+    )
+    content, n2 = pref_pat.subn(r'\g<1>!=="false"', content, count=1)
+    if n2:
+        print("[web-patch] Defaulted contextUsageIndicatorEnabled to ON")
+
+    return content
+
+
 def patch_main(file_path):
     if not os.path.isfile(file_path):
         print(f"[web-patch] file not found: {file_path}", file=sys.stderr)
@@ -541,6 +563,7 @@ def patch_main(file_path):
     content = _patch_app_and_browser_settings(content)
     content = _patch_mobile_projects_and_conversations(content)
     content = _patch_plugin_auth_and_install_redirect(content)
+    content = _patch_context_usage_indicator(content)
 
     with open(file_path, "w", encoding="utf-8") as f:
         f.write(content)
