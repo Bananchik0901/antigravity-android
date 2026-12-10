@@ -109,6 +109,7 @@ public final class ApkRepackagerAndSigner {
                 UpdatePrefs.getCurrentVersionName(ctx));
 
         File patchedLsFile = null;
+        WebUiExtractorAndPatcher.WebUiAssets webUiAssets = null;
         String newLsSha256 = null;
         String newCoreVer = UpdatePrefs.getInstalledCoreVersion(ctx);
         String newBypassVer = UpdatePrefs.getInstalledBypassVersion(ctx);
@@ -117,6 +118,8 @@ public final class ApkRepackagerAndSigner {
             if (cb != null) cb.onProgress("Скачивание ядра " + check.latestCoreVersion + " (~226 МБ)...");
             patchedLsFile = new File(workDir, "language_server.tmp");
             downloadToFile(check.latestCoreDownloadUrl, patchedLsFile, cb, "Скачивание ядра");
+            webUiAssets = WebUiExtractorAndPatcher.extractAndPatch(
+                    patchedLsFile, workDir, cb != null ? cb::onProgress : null);
             newLsSha256 = CoreBinaryPatcher.patchFile(patchedLsFile, cb::onProgress);
             newCoreVer = check.latestCoreVersion;
         }
@@ -158,7 +161,8 @@ public final class ApkRepackagerAndSigner {
             byte[] versionMetaBytes = meta.toString(2).getBytes(StandardCharsets.UTF_8);
 
             repackageZip(zin, unsignedApk, patchedAxml, manifestJsonBytes, versionMetaBytes,
-                    patchedLsFile, newBypassConfig != null ? newBypassConfig.getBytes(StandardCharsets.UTF_8) : null);
+                    patchedLsFile, newBypassConfig != null ? newBypassConfig.getBytes(StandardCharsets.UTF_8) : null,
+                    webUiAssets);
         } finally {
             if (patchedLsFile != null && patchedLsFile.exists()) {
                 patchedLsFile.delete();
@@ -185,6 +189,19 @@ public final class ApkRepackagerAndSigner {
             byte[] versionMetaBytes,
             File replacementLsFile,
             byte[] replacementBypassConfig) throws IOException {
+        repackageZip(zin, outFile, patchedAxml, patchedManifestJson, versionMetaBytes,
+                replacementLsFile, replacementBypassConfig, null);
+    }
+
+    public static void repackageZip(
+            ZipFile zin,
+            File outFile,
+            byte[] patchedAxml,
+            byte[] patchedManifestJson,
+            byte[] versionMetaBytes,
+            File replacementLsFile,
+            byte[] replacementBypassConfig,
+            WebUiExtractorAndPatcher.WebUiAssets webUiAssets) throws IOException {
 
         CountingOutputStream cos = new CountingOutputStream(new FileOutputStream(outFile));
         try (ZipOutputStream zos = new ZipOutputStream(cos)) {
@@ -209,6 +226,15 @@ public final class ApkRepackagerAndSigner {
                 } else if ("assets/bypass_config.json".equals(name) && replacementBypassConfig != null) {
                     writeDeflatedEntry(zos, name, replacementBypassConfig);
                     wroteBypassConfig = true;
+                } else if ("assets/web/generated/main.js".equals(name)
+                        && webUiAssets != null && webUiAssets.mainJsBytes != null) {
+                    writeDeflatedEntry(zos, name, webUiAssets.mainJsBytes);
+                } else if ("assets/web/compiled_tailwind.css".equals(name)
+                        && webUiAssets != null && webUiAssets.tailwindCssBytes != null) {
+                    writeDeflatedEntry(zos, name, webUiAssets.tailwindCssBytes);
+                } else if ("assets/web/jetbox.css".equals(name)
+                        && webUiAssets != null && webUiAssets.jetboxCssBytes != null) {
+                    writeDeflatedEntry(zos, name, webUiAssets.jetboxCssBytes);
                 } else if ("assets/runtime/bin/liblanguage_server.so".equals(name) && replacementLsFile != null) {
                     ZipEntry outEntry = new ZipEntry(name);
                     outEntry.setMethod(ZipEntry.DEFLATED);
