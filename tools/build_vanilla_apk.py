@@ -9,7 +9,7 @@ import sys
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORK_DIR = os.environ.get("AGY_WORK_DIR", os.path.dirname(APP_DIR))
 BASE_APK = os.environ.get("AGY_BASE_APK", os.path.join(WORK_DIR, "phone_base.apk"))
-STOCK_LS = os.environ.get("AGY_STOCK_LS", os.path.join(WORK_DIR, "language_server_2.40.0.so"))
+STOCK_LS = os.environ.get("AGY_STOCK_LS", os.path.join(WORK_DIR, "language_server_2.42.0.so"))
 SRC_DIR = os.path.join(APP_DIR, r"app\src\main\java")
 GEN_DIR = os.path.join(APP_DIR, r"build\gen")
 RES_DIR = os.path.join(APP_DIR, r"app\src\main\res")
@@ -23,7 +23,7 @@ CLASSES_DEX = os.path.join(DEX_DIR, "classes.dex")
 RESOURCES_APK = os.path.join(BUILD_DIR, "resources.apk")
 OUTPUT_UNALIGNED = os.path.join(BUILD_DIR, "vanilla_unaligned.apk")
 OUTPUT_ALIGNED = os.path.join(BUILD_DIR, "vanilla_aligned.apk")
-FINAL_APK = os.path.join(WORK_DIR, r"release\Antigravity-2.40.0.0-vanilla.apk")
+FINAL_APK = os.path.join(WORK_DIR, r"release\Antigravity-2.42.0.0-vanilla.apk")
 
 BUILD_TOOLS = os.environ.get("ANDROID_BUILD_TOOLS", r"C:\Program Files\Unity\Hub\Editor\2022.3.22f1\Editor\Data\PlaybackEngines\AndroidPlayer\SDK\build-tools\32.0.0")
 AAPT = os.path.join(BUILD_TOOLS, "aapt.exe")
@@ -122,9 +122,9 @@ public final class BuildConfig {
     public static final int PORT = 45157;
     public static final int PORT_DEV = 45157;
     public static final int GATEWAY_PORT = 45160;
-    public static final String CORE_VERSION = "2.40.0";
-    public static final String APP_VERSION_NAME = "2.40.0.0-vanilla";
-    public static final int APP_VERSION_CODE = 39;
+    public static final String CORE_VERSION = "2.42.0";
+    public static final String APP_VERSION_NAME = "2.42.0.0-vanilla";
+    public static final int APP_VERSION_CODE = 40;
     public static final String OAUTH_SCHEME = "antigravity";
     public static final String APP_NAME = "Antigravity";
     public static final int MIN_API = 24;
@@ -232,7 +232,7 @@ with zipfile.ZipFile(OUTPUT_UNALIGNED, "w") as zout:
 
     with open(KEYSTORE_P12, "rb") as f:
         zout.writestr("assets/updater/debug.p12", f.read(), compress_type=zipfile.ZIP_DEFLATED)
-    version_meta_bytes = json.dumps({"core_version": "2.40.0", "bypass_version": "none", "drive_version": "2.40.0.0"}, indent=2).encode("utf-8")
+    version_meta_bytes = json.dumps({"core_version": "2.42.0", "bypass_version": "none", "drive_version": "2.42.0.0"}, indent=2).encode("utf-8")
     zout.writestr("assets/updater/version_meta.json", version_meta_bytes, compress_type=zipfile.ZIP_DEFLATED)
 
     with open(os.path.join(APP_DIR, r"web\generated\patches\theme_sync.js"), "r", encoding="utf-8") as f:
@@ -244,7 +244,7 @@ with zipfile.ZipFile(OUTPUT_UNALIGNED, "w") as zout:
 
     with zipfile.ZipFile(BASE_APK, "r") as zin:
         for item in zin.infolist():
-            if item.filename.startswith("META-INF/") or item.filename in ("AndroidManifest.xml", "resources.arsc", "classes.dex", "assets/updater/debug.p12", "assets/updater/version_meta.json") or item.filename.startswith("res/"):
+            if item.filename.startswith("META-INF/") or item.filename in ("AndroidManifest.xml", "resources.arsc", "classes.dex", "assets/updater/debug.p12", "assets/updater/version_meta.json") or item.filename.startswith("res/") or item.filename.startswith("assets/web/i18n/"):
                 continue
             # Keep 100% stock files for runtime
             if item.filename == "assets/runtime/bin/liblanguage_server.so":
@@ -267,6 +267,12 @@ with zipfile.ZipFile(OUTPUT_UNALIGNED, "w") as zout:
         if os.path.isfile(rish_dex_path) and "assets/runtime/bin/rish_shizuku.dex" not in zin.namelist():
             with open(rish_dex_path, "rb") as f:
                 zout.writestr("assets/runtime/bin/rish_shizuku.dex", f.read())
+        i18n_dir = os.path.join(APP_DIR, r"web\i18n")
+        if os.path.isdir(i18n_dir):
+            for fname in sorted(os.listdir(i18n_dir)):
+                if fname.endswith(".json"):
+                    with open(os.path.join(i18n_dir, fname), "rb") as f:
+                        zout.writestr(f"assets/web/i18n/{fname}", f.read(), compress_type=zipfile.ZIP_DEFLATED)
 
 print(f"  Unaligned APK created: {os.path.getsize(OUTPUT_UNALIGNED)} bytes")
 

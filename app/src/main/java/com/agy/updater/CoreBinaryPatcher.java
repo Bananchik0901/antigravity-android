@@ -134,7 +134,7 @@ public final class CoreBinaryPatcher {
                         && buf[i + 1] == (byte) 0xff && buf[i + 2] == (byte) 0xff && buf[i + 3] == (byte) 0xff
                         && buf[i + 4] == 0 && buf[i + 5] == 0
                         && buf[i + 6] == 4 && buf[i + 7] == 8) {
-                    ByteBuffer bb = ByteBuffer.wrap(buf, i, 72).order(ByteOrder.LITTLE_ENDIAN);
+                    ByteBuffer bb = ByteBuffer.wrap(buf, i, 72).slice().order(ByteOrder.LITTLE_ENDIAN);
                     long nfunc = bb.getLong(8);
                     long funcnameOff = bb.getLong(32);
                     long pclnOff = bb.getLong(64);

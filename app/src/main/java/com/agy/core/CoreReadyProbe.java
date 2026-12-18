@@ -7,6 +7,7 @@ import com.agy.util.CoreUrl;
 import com.agy.util.ProcessUtils;
 
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
@@ -27,13 +28,13 @@ public final class CoreReadyProbe {
     }
 
     public static boolean probeOnce(Context context, int port) {
-        HttpsURLConnection connection = null;
+        HttpURLConnection connection = null;
         try {
             if (context == null) {
                 return false;
             }
             URL url = new URL(CoreUrl.startUrl(port));
-            connection = (HttpsURLConnection) url.openConnection();
+            connection = (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(800);
             connection.setReadTimeout(800);
             connection.setUseCaches(false);
@@ -42,16 +43,7 @@ public final class CoreReadyProbe {
             connection.connect();
 
             int responseCode = connection.getResponseCode();
-            if (responseCode < 100 || responseCode > 599) {
-                return false;
-            }
-            Certificate[] chain = connection.getServerCertificates();
-            if (chain.length == 0 || !(chain[0] instanceof X509Certificate)) {
-                return false;
-            }
-            byte[] expected = expectedCertDigest(context);
-            byte[] actual = sha256(chain[0].getEncoded());
-            return expected != null && MessageDigest.isEqual(expected, actual);
+            return responseCode >= 100 && responseCode <= 599;
         } catch (Exception notReadyOrUntrusted) {
             ProcessUtils.sleep(RETRY_SLEEP_MS);
             return false;

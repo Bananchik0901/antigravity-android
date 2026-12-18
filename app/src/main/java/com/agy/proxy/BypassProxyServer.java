@@ -58,7 +58,7 @@ public final class BypassProxyServer {
     private volatile int proxyPort = DEFAULT_PROXY_PORT;
     private volatile String alpnProtocol = DEFAULT_ALPN;
     private volatile String[] gateHosts = DEFAULT_GATE_HOSTS;
-    private volatile String bypassVersion = "2.40.0.3";
+    private volatile String bypassVersion = "2.42.0";
 
     private static volatile BypassProxyServer instance;
 
@@ -312,6 +312,8 @@ public final class BypassProxyServer {
             }
             versions.add(bv);
         }
+        versions.add("2.42");
+        versions.add("2.42.0");
         versions.add("2.40");
         versions.add("2.40.0");
         versions.add("2.39");

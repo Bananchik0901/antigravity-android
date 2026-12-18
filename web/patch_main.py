@@ -31,7 +31,7 @@ def _patch_desktop_mode(content):
     hook_match = hook_pattern.search(content)
     if not hook_match:
         hook_pattern_v2 = re.compile(
-            r"([A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==3;\s*var\s+[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==2;)"
+            r"([A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==3;\s*var\s+[A-Za-z0-9_$]+=[A-Za-z0-9_$]+!==2[,;])"
         )
         hook_match = hook_pattern_v2.search(content)
 
@@ -47,6 +47,13 @@ def _patch_desktop_mode(content):
             re.DOTALL,
         )
         theme_match = theme_pattern.search(window_text)
+        if theme_match:
+            react_id = theme_match.group(1)
+    else:
+        theme_pattern_v2 = re.compile(
+            r'([A-Za-z0-9_$]+)\.createElement\("div",\{ref:[A-Za-z0-9_$]+\},[A-Za-z0-9_$]+\.createElement\(([A-Za-z0-9_$]+),\{label:[A-Za-z0-9_$]+,value:[A-Za-z0-9_$]+,options:[A-Za-z0-9_$]+,resolveOptionToDescription:[A-Za-z0-9_$]+,resolveOptionToIconName:[A-Za-z0-9_$]+,onSelect:[A-Za-z0-9_$]+\}\)\)'
+        )
+        theme_match = theme_pattern_v2.search(content)
         if theme_match:
             react_id = theme_match.group(1)
 
@@ -119,15 +126,27 @@ def _patch_app_and_browser_settings(content):
         ver_re = re.compile(
             r'(function\s+[A-Za-z0-9_$]+\(\)\{var\s+\{currentVersion:([A-Za-z0-9_$]+)\}=[A-Za-z0-9_$]+\(\),(?:\{electronNativeFeature:([A-Za-z0-9_$]+)\}=\(0,[A-Za-z0-9_$]+\.useContext\)\([A-Za-z0-9_$]+\)|([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\)\.get\("electronNativeFeature"\));return\(\2=\2\|\|(?:\3|\4)\?\.appVersion\)\?)'
         )
+        ver_re_v2 = re.compile(
+            r'(function\s+[A-Za-z0-9_$]+\(\)\{var\s+\{currentVersion:([A-Za-z0-9_$]+)\}=[A-Za-z0-9_$]+\(\),(?:\{electronNativeFeature:([A-Za-z0-9_$]+)\}=\(0,[A-Za-z0-9_$]+\.useContext\)\([A-Za-z0-9_$]+\)|([A-Za-z0-9_$]+)=[A-Za-z0-9_$]+\(\)\.get\("electronNativeFeature"\));\2=\2\|\|(?:\3|\4)\?\.appVersion;if\(!\2\)return null;)'
+        )
         m = ver_re.search(content)
-        if not m:
-            raise RuntimeError("App version card anchor not found")
-        cv = m.group(2)
-        enf = m.group(3) or m.group(4)
-        old_frag = f"return({cv}={cv}||{enf}?.appVersion)?"
-        new_frag = f"return({cv}=window.__APP_CONFIG__?.appVersion||{cv}||{enf}?.appVersion/*ag-app-ver*/)?"
-        content = content.replace(old_frag, new_frag, 1)
-        print("[web-patch] Patched App version priority")
+        if m:
+            cv = m.group(2)
+            enf = m.group(3) or m.group(4)
+            old_frag = f"return({cv}={cv}||{enf}?.appVersion)?"
+            new_frag = f"return({cv}=window.__APP_CONFIG__?.appVersion||{cv}||{enf}?.appVersion/*ag-app-ver*/)?"
+            content = content.replace(old_frag, new_frag, 1)
+            print("[web-patch] Patched App version priority")
+        else:
+            m2 = ver_re_v2.search(content)
+            if not m2:
+                raise RuntimeError("App version card anchor not found")
+            cv = m2.group(2)
+            enf = m2.group(3) or m2.group(4)
+            old_frag = f"{cv}={cv}||{enf}?.appVersion;if(!{cv})return null;"
+            new_frag = f"{cv}=window.__APP_CONFIG__?.appVersion||{cv}||{enf}?.appVersion/*ag-app-ver*/;if(!{cv})return null;"
+            content = content.replace(old_frag, new_frag, 1)
+            print("[web-patch] Patched App version priority (v2)")
     else:
         old_ver_re = re.compile(
             r'return\(([A-Za-z0-9_$]+)=\1\|\|([A-Za-z0-9_$]+)\?\.appVersion\|\|window\.__APP_CONFIG__\?\.appVersion/\*ag-app-ver\*/\)\?'

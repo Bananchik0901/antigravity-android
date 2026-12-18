@@ -128,7 +128,7 @@ public final class RuntimeManager {
         cmd.add(com.agy.updater.UpdatePrefs.getInstalledCoreVersion(appContext));
         cmd.add("--override_user_agent_name");
         cmd.add("antigravity");
-        cmd.add("--https_server_port");
+        cmd.add("--http_server_port");
         cmd.add(String.valueOf(getHttpsPort()));
         cmd.add("--csrf_token");
         cmd.add(csrfToken);

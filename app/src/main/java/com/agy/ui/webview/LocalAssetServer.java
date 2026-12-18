@@ -41,6 +41,9 @@ public final class LocalAssetServer {
             return null;
         }
         String relPath = path.startsWith("/") ? path.substring(1) : path;
+        if (relPath.startsWith("generated/i18n/")) {
+            relPath = relPath.substring("generated/".length());
+        }
         File webDir = new File(context.getFilesDir(), "web");
         File target = new File(webDir, relPath);
         try {
