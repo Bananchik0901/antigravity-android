@@ -10,11 +10,11 @@
 
   # Antigravity for Android
 
-**Autonomous AI development environment running natively on Android & ARM64 (Core `2.42.0`).**
+**Autonomous AI development environment running natively on Android & ARM64 (Core `2.43.1`).**
 
   [![Android](https://img.shields.io/badge/Android-7.0--17-3DDC84?style=flat-square&logo=android&logoColor=white)](https://android.com)
   [![Arch](https://img.shields.io/badge/ARM64-v8.0--A%2B-blue?style=flat-square)](https://arm.com)
-  [![Release](https://img.shields.io/badge/Version-2.42.0.1-blueviolet?style=flat-square)](https://github.com/Bananchik0901/antigravity-android/releases)
+  [![Release](https://img.shields.io/badge/Version-2.43.1.0-blueviolet?style=flat-square)](https://github.com/Bananchik0901/antigravity-android/releases)
   [![License](https://img.shields.io/badge/License-Apache_2.0-orange?style=flat-square)](LICENSE)
 
   <br/>
@@ -37,12 +37,13 @@ No PRoot, chroot, or virtualization overhead. Antigravity runs **bare-metal insi
 
 ---
 
-### Highlights in v2.42.0.1
+### Highlights in v2.43.1.0
 
-* **Antigravity Core `2.42.0` + Embedded Web UI `2.42.0`:** Native ARM64 Core (`language_server` `2.42.0`) and embedded Web UI (`main.js`, `compiled_tailwind.css`, `jetbox.css`).
+* **Antigravity Core `2.43.1` + Embedded Web UI `2.43.1`:** Native ARM64 Core (`language_server` `2.43.1`) and embedded Web UI (`main.js`, `compiled_tailwind.css`, `jetbox.css`, `i18n/*.json`).
+* **Voice input / microphone support (refs #4):** Added `RECORD_AUDIO` and `MODIFY_AUDIO_SETTINGS` permissions and WebView `onPermissionRequest` handling with runtime permission prompt for trusted localhost origins.
 * **On-device Updater Fix (Issue #3):** Fixed `CoreBinaryPatcher.findPclntabOffset` (`ByteBuffer.slice()`) so on-device Core updates no longer fail with `Go pclntab not found in ELF`.
 * **Shizuku Integration:** Full `moe.shizuku.client.V3_SUPPORT` + runtime `API_V23` permission dialog + bundled `rish_shizuku.dex` auto-extraction.
-* **Bypass synced to `confeden/Antigravity` v2.42.0.4:** Built-in bypass metadata (`2.42.0.4`), `MAJOR.MINOR` (`2.40` / `2.42`) key verification, and official AI Unlocker PAID mode with storefront auto-linking.
+* **Bypass synced to `confeden/Antigravity` v2.43.1:** Built-in bypass metadata (`2.43.1`), `MAJOR.MINOR` key verification, FREE EU failover/cooldown rotation with direct-fallback leak protection (`refs #5`), and official AI Unlocker PAID mode with storefront auto-linking.
 * **Two APK Editions:**
   * `Antigravity-2.40.0.0-mobile.apk` — Bypass edition (`@nova_txt` AGU2 / PAID local CONNECT proxy `127.0.0.1:45162`, binary `cli_gate` / `enterprise_auth` / `ineligible` patches).
   * `Antigravity-2.40.0.0-vanilla.apk` — Clean Vanilla edition (100% stock `liblanguage_server.so`, direct networking, no proxy).

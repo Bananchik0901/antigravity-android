@@ -10,11 +10,11 @@
 
   # Antigravity для Android
 
-**Автономная среда разработки на базе ИИ, работающая нативно на Android и ARM64 (Ядро `2.42.0`).**
+**Автономная среда разработки на базе ИИ, работающая нативно на Android и ARM64 (Ядро `2.43.1`).**
 
   [![Android](https://img.shields.io/badge/Android-7.0--17-3DDC84?style=flat-square&logo=android&logoColor=white)](https://android.com)
   [![Arch](https://img.shields.io/badge/ARM64-v8.0--A%2B-blue?style=flat-square)](https://arm.com)
-  [![Release](https://img.shields.io/badge/Версия-2.42.0.1-blueviolet?style=flat-square)](https://github.com/Bananchik0901/antigravity-android/releases)
+  [![Release](https://img.shields.io/badge/Версия-2.43.1.0-blueviolet?style=flat-square)](https://github.com/Bananchik0901/antigravity-android/releases)
   [![License](https://img.shields.io/badge/Лицензия-Apache_2.0-orange?style=flat-square)](LICENSE)
 
   <br/>
@@ -37,12 +37,13 @@
 
 ---
 
-### Главное в v2.42.0.1
+### Главное в v2.43.1.0
 
-* **Ядро `2.42.0` + Web UI `2.42.0`:** Нативное ядро ARM64 (`language_server` `2.42.0`) и встроенный Web UI (`main.js`, `compiled_tailwind.css`, `jetbox.css`).
+* **Ядро `2.43.1` + Web UI `2.43.1`:** Нативное ядро ARM64 (`language_server` `2.43.1`) и встроенный Web UI (`main.js`, `compiled_tailwind.css`, `jetbox.css`, `i18n/*.json`).
+* **Голосовой ввод / микрофон (refs #4):** Добавлены разрешения `RECORD_AUDIO` и `MODIFY_AUDIO_SETTINGS`, а также обработка `WebChromeClient.onPermissionRequest` с запросом runtime-разрешения для локального origin.
 * **Исправление встроенного апдейтера (Issue #3):** В `CoreBinaryPatcher.findPclntabOffset` добавлен `.slice()` для `ByteBuffer`, что устраняет ошибку `Go pclntab not found in ELF` при обновлении Ядра на устройстве.
 * **Интеграция Shizuku:** `moe.shizuku.client.V3_SUPPORT`, системный диалог `API_V23` и авто-распаковка `rish_shizuku.dex`.
-* **Обход `confeden/Antigravity` v2.42.0.4:** Встроенная версия `2.42.0.4`, поддержка `MAJOR.MINOR` (`2.40` / `2.42`) ключей и официальный режим PAID с автопривязкой через Витрину.
+* **Обход `confeden/Antigravity` v2.43.1:** Встроенная версия `2.43.1`, поддержка `MAJOR.MINOR` ключей, отказоустойчивая ротация EU-узлов FREE с cooldown 60 с и защитой от утечки в direct/VPN (`refs #5`), а также официальный режим PAID с автопривязкой через Витрину.
 * **Две редакции APK:**
   * `Antigravity-2.40.0.0-mobile.apk` — редакция с обходом (`@nova_txt` AGU2 / PAID локальный CONNECT-прокси `127.0.0.1:45162`, патчи `cli_gate` / `enterprise_auth` / `ineligible`).
   * `Antigravity-2.40.0.0-vanilla.apk` — чистый порт (100% оригинальный `liblanguage_server.so`, прямое подключение без прокси).

@@ -15,6 +15,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -47,11 +48,13 @@ import com.agy.util.ViewParams;
  * All logic lives in the helper classes; this only wires them and polls.
  */
 public class MainActivity extends Activity
-        implements WebViewHost.Listener, AgyWebChromeClient.FileChooserCallback {
+        implements WebViewHost.Listener, AgyWebChromeClient.FileChooserCallback,
+        AgyWebChromeClient.PermissionRequestCallback {
 
     private static final String TAG = "MainActivity";
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
+    private static final int REQUEST_RECORD_AUDIO = 1003;
     private static final long SPLASH_TIMEOUT_MS = 60000;
     private static final long POLL_STARTUP_INTERVAL_MS = 50;
     private static final long POLL_READY_INTERVAL_MS = 1000;
@@ -59,6 +62,7 @@ public class MainActivity extends Activity
     public static volatile MainActivity activeActivity;
 
     private ValueCallback<Uri[]> filePathCallback;
+    private PermissionRequest pendingPermissionRequest;
 
     private ThemeManager themeManager;
     private OAuthManager oauthManager;
@@ -548,11 +552,64 @@ public class MainActivity extends Activity
     }
 
     @Override
+    public void onPermissionRequest(PermissionRequest request) {
+        if (request == null) {
+            return;
+        }
+        String[] resources = request.getResources();
+        boolean wantsAudio = false;
+        if (resources != null) {
+            for (String res : resources) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(res)) {
+                    wantsAudio = true;
+                    break;
+                }
+            }
+        }
+        if (!wantsAudio) {
+            request.deny();
+            return;
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                || checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+            return;
+        }
+        if (pendingPermissionRequest != null && pendingPermissionRequest != request) {
+            try {
+                pendingPermissionRequest.deny();
+            } catch (Throwable ignored) {}
+        }
+        pendingPermissionRequest = request;
+        requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest request) {
+        if (request != null && request == pendingPermissionRequest) {
+            pendingPermissionRequest = null;
+        }
+    }
+
+    @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == com.agy.ui.download.FileDownloader.REQUEST_STORAGE_DOWNLOAD) {
             WebView wv = (webViewHost != null) ? webViewHost.getWebView() : null;
             com.agy.ui.download.FileDownloader.onPermissionResult(this, wv, requestCode, grantResults);
+        } else if (requestCode == REQUEST_RECORD_AUDIO) {
+            PermissionRequest pending = pendingPermissionRequest;
+            pendingPermissionRequest = null;
+            if (pending != null) {
+                boolean granted = grantResults != null
+                        && grantResults.length > 0
+                        && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+                if (granted) {
+                    pending.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                } else {
+                    pending.deny();
+                }
+            }
         }
     }
 }

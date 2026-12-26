@@ -18,7 +18,12 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javax.crypto.Mac;
@@ -58,7 +63,7 @@ public final class BypassProxyServer {
     private volatile int proxyPort = DEFAULT_PROXY_PORT;
     private volatile String alpnProtocol = DEFAULT_ALPN;
     private volatile String[] gateHosts = DEFAULT_GATE_HOSTS;
-    private volatile String bypassVersion = "2.42.0.4";
+    private volatile String bypassVersion = "2.43.1";
 
     private static volatile BypassProxyServer instance;
 
@@ -66,6 +71,10 @@ public final class BypassProxyServer {
     private final int port;
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final SecureRandom random = new SecureRandom();
+
+    private static final long TUNNEL_FAIL_COOLDOWN_MS = 60_000L;
+    private volatile String lastGoodProxyHost = null;
+    private final ConcurrentHashMap<String, Long> proxyCooldownUntil = new ConcurrentHashMap<>();
 
     private volatile boolean running = false;
     private volatile boolean enabled = true;
@@ -312,6 +321,8 @@ public final class BypassProxyServer {
             }
             versions.add(bv);
         }
+        versions.add("2.43");
+        versions.add("2.43.1");
         versions.add("2.42");
         versions.add("2.42.0");
         versions.add("2.40");
@@ -619,6 +630,11 @@ public final class BypassProxyServer {
                     pipeBidirectional(client, tunnel);
                     return;
                 }
+                // FREE leak protection: never fall back to direct/VPN IP when FREE AGU2 is enabled with a valid key
+                Log.w(TAG, "FREE (AGU2) tunnel unavailable for " + targetHost + ", blocking direct fallback");
+                writeResponse(out, 502, "FREE AGU2 Gateway Unavailable");
+                client.close();
+                return;
             }
 
             // Fallback direct connect
@@ -651,15 +667,105 @@ public final class BypassProxyServer {
         return false;
     }
 
+    /**
+     * EU direct-egress FREE nodes (`ag-proxy4+`, e.g. AG4-AG9, AG11-AG12) carry
+     * Gemini/Studio traffic natively instead of RU proxy-only nodes (AG0-AG3).
+     * Ported from confeden/Antigravity v2.43.0 (src/group.rs).
+     */
+    private static boolean isDirectEgressHost(String host) {
+        if (host == null) return false;
+        String lower = host.trim().toLowerCase();
+        while (lower.endsWith(".")) {
+            lower = lower.substring(0, lower.length() - 1);
+        }
+        String prefix = "ag-proxy";
+        String suffix = ".nova-app.eu";
+        if (!lower.startsWith(prefix) || !lower.endsWith(suffix)) {
+            return false;
+        }
+        String numStr = lower.substring(prefix.length(), lower.length() - suffix.length());
+        try {
+            int num = Integer.parseInt(numStr);
+            return num >= 4;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    private List<String> buildOrderedProxyCandidates() {
+        String[] servers = proxyServers;
+        long now = System.currentTimeMillis();
+        String sticky = lastGoodProxyHost;
+
+        List<String> readyEu = new ArrayList<>();
+        List<String> readyOther = new ArrayList<>();
+        List<String> cooledDown = new ArrayList<>();
+
+        for (String host : servers) {
+            if (host == null || host.trim().isEmpty()) continue;
+            String h = host.trim();
+            Long until = proxyCooldownUntil.get(h);
+            boolean isReady = (until == null || now >= until);
+            if (!isReady) {
+                cooledDown.add(h);
+            } else if (h.equals(sticky)) {
+                // Handled separately as first priority
+            } else if (isDirectEgressHost(h)) {
+                readyEu.add(h);
+            } else {
+                readyOther.add(h);
+            }
+        }
+
+        Collections.sort(cooledDown, new Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                long ua = proxyCooldownUntil.getOrDefault(a, 0L);
+                long ub = proxyCooldownUntil.getOrDefault(b, 0L);
+                return Long.compare(ua, ub);
+            }
+        });
+
+        List<String> ordered = new ArrayList<>(servers.length);
+        if (sticky != null) {
+            Long stickyUntil = proxyCooldownUntil.get(sticky);
+            if (stickyUntil == null || now >= stickyUntil) {
+                for (String s : servers) {
+                    if (sticky.equals(s != null ? s.trim() : null)) {
+                        ordered.add(sticky);
+                        break;
+                    }
+                }
+            }
+        }
+        ordered.addAll(readyEu);
+        ordered.addAll(readyOther);
+        ordered.addAll(cooledDown);
+        return ordered;
+    }
+
+    private void markProxySuccess(String proxyHost) {
+        proxyCooldownUntil.remove(proxyHost);
+        lastGoodProxyHost = proxyHost;
+    }
+
+    private void markProxyFailure(String proxyHost) {
+        proxyCooldownUntil.put(proxyHost, System.currentTimeMillis() + TUNNEL_FAIL_COOLDOWN_MS);
+        if (proxyHost.equals(lastGoodProxyHost)) {
+            lastGoodProxyHost = null;
+        }
+    }
+
     private Socket connectAgu2Tunnel(String targetHost, int targetPort) {
-        for (String proxyHost : proxyServers) {
+        for (String proxyHost : buildOrderedProxyCandidates()) {
+            SSLSocket sslSocket = null;
             try {
                 SSLContext sslContext = SSLContext.getInstance("TLS");
                 sslContext.init(null, null, null);
                 SSLSocketFactory factory = sslContext.getSocketFactory();
 
-                SSLSocket sslSocket = (SSLSocket) factory.createSocket();
-                sslSocket.connect(new InetSocketAddress(proxyHost, proxyPort), 8000);
+                sslSocket = (SSLSocket) factory.createSocket();
+                sslSocket.connect(new InetSocketAddress(proxyHost, proxyPort), 5000);
                 sslSocket.setSoTimeout(15000);
 
                 configureAlpn(sslSocket, alpnProtocol);
@@ -689,13 +795,17 @@ public final class BypassProxyServer {
                     while ((line = readLine(in)) != null && !line.isEmpty()) {
                         // drain
                     }
+                    markProxySuccess(proxyHost);
                     Log.i(TAG, "AGU2 tunnel established via " + proxyHost + " -> " + targetHost);
                     return sslSocket;
                 } else {
+                    markProxyFailure(proxyHost);
                     Log.w(TAG, "AGU2 proxy " + proxyHost + " returned: " + respLine);
-                    sslSocket.close();
+                    closeQuietly(sslSocket);
                 }
             } catch (Exception e) {
+                markProxyFailure(proxyHost);
+                closeQuietly(sslSocket);
                 Log.w(TAG, "Failed connecting to AGU2 proxy " + proxyHost + ": " + e.getMessage());
             }
         }

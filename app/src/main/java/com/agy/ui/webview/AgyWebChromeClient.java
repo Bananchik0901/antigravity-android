@@ -4,6 +4,7 @@ import android.net.Uri;
 import android.os.Message;
 import android.util.Log;
 import android.webkit.ConsoleMessage;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
@@ -20,16 +21,30 @@ public final class AgyWebChromeClient extends WebChromeClient {
                                   FileChooserParams fileChooserParams);
     }
 
+    public interface PermissionRequestCallback {
+        void onPermissionRequest(PermissionRequest request);
+        void onPermissionRequestCanceled(PermissionRequest request);
+    }
+
     private final PopupWindowHandler popupHandler;
     private final FileChooserCallback fileChooserCallback;
+    private final PermissionRequestCallback permissionRequestCallback;
 
-    public AgyWebChromeClient(PopupWindowHandler popupHandler, FileChooserCallback fileChooserCallback) {
+    public AgyWebChromeClient(PopupWindowHandler popupHandler, FileChooserCallback fileChooserCallback,
+                              PermissionRequestCallback permissionRequestCallback) {
         this.popupHandler = popupHandler;
         this.fileChooserCallback = fileChooserCallback;
+        this.permissionRequestCallback = permissionRequestCallback;
+    }
+
+    public AgyWebChromeClient(PopupWindowHandler popupHandler, FileChooserCallback fileChooserCallback) {
+        this(popupHandler, fileChooserCallback,
+                (fileChooserCallback instanceof PermissionRequestCallback)
+                        ? (PermissionRequestCallback) fileChooserCallback : null);
     }
 
     public AgyWebChromeClient(PopupWindowHandler popupHandler) {
-        this(popupHandler, null);
+        this(popupHandler, null, null);
     }
 
     @Override
@@ -64,5 +79,33 @@ public final class AgyWebChromeClient extends WebChromeClient {
             return fileChooserCallback.onShowFileChooser(webView, filePathCallback, fileChooserParams);
         }
         return super.onShowFileChooser(webView, filePathCallback, fileChooserParams);
+    }
+
+    @Override
+    public void onPermissionRequest(PermissionRequest request) {
+        if (request == null) {
+            return;
+        }
+        Uri origin = request.getOrigin();
+        String host = (origin != null) ? origin.getHost() : null;
+        boolean trustedOrigin = "127.0.0.1".equals(host) || "localhost".equals(host);
+        if (!trustedOrigin) {
+            Log.w(TAG, "onPermissionRequest denied for untrusted origin: "
+                    + SensitiveDataRedactor.safeUrl(origin != null ? origin.toString() : "null"));
+            request.deny();
+            return;
+        }
+        if (permissionRequestCallback != null) {
+            permissionRequestCallback.onPermissionRequest(request);
+            return;
+        }
+        request.deny();
+    }
+
+    @Override
+    public void onPermissionRequestCanceled(PermissionRequest request) {
+        if (permissionRequestCallback != null && request != null) {
+            permissionRequestCallback.onPermissionRequestCanceled(request);
+        }
     }
 }
